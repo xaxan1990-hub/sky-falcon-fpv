@@ -76,6 +76,24 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       growth: 1.4,
       descRu: (lvl) => `${lvl >= 1 ? 'Маркер падения включён' : 'Маркер падения с 1 уровня'} · обзор +${Math.round(lvl * 2)}%`,
       descEn: (lvl) => `${lvl >= 1 ? 'Impact marker enabled' : 'Impact marker at level 1'} · view +${Math.round(lvl * 2)}%`
+    },
+    {
+      key: 'armor',
+      ru: 'Броня',
+      en: 'Armor',
+      base: 170,
+      growth: 1.4,
+      descRu: (lvl) => `Урон ПВО по батарее −${Math.round((1 - armorReduction(lvl)) * 100)}%`,
+      descEn: (lvl) => `AA battery damage −${Math.round((1 - armorReduction(lvl)) * 100)}%`
+    },
+    {
+      key: 'boost',
+      ru: 'Форсаж',
+      en: 'Afterburner',
+      base: 180,
+      growth: 1.4,
+      descRu: (lvl) => `Радиус FPV-пике +${Math.round(lvl * 4)}%`,
+      descEn: (lvl) => `FPV dive radius +${Math.round(lvl * 4)}%`
     }
   ];
 
@@ -157,7 +175,13 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       enginesLabel: 'Двигатели',
       ammoLabel: 'Боекомплект',
       ewLabel: 'Защита от РЭБ',
-      opticsLabel: 'Оптика и баллистика'
+      opticsLabel: 'Оптика и баллистика',
+      armorLabel: 'Броня',
+      boostLabel: 'Форсаж',
+      dailyBonus: 'Ежедневный бонус: +{credits} кредитов',
+      bombRefill: '0 · за рекламу',
+      extraBomb: 'Дополнительный заряд получен',
+      sectorBonus: 'Бонус сектора'
     },
     en: {
       kicker: 'TACTICAL DRONE OPERATOR SIMULATOR',
@@ -236,7 +260,13 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       enginesLabel: 'Engines',
       ammoLabel: 'Ammo',
       ewLabel: 'EW resistance',
-      opticsLabel: 'Optics & ballistics'
+      opticsLabel: 'Optics & ballistics',
+      armorLabel: 'Armor',
+      boostLabel: 'Afterburner',
+      dailyBonus: 'Daily bonus: +{credits} credits',
+      bombRefill: '0 · watch an ad',
+      extraBomb: 'Extra bomb received',
+      sectorBonus: 'Sector bonus'
     }
   };
 
@@ -310,6 +340,15 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
   function hasImpactMarker() {
     return state.upgrades.optics >= 1;
   }
+  function armorReduction(lvl = state.upgrades.armor) {
+    return 1 - lvl * 0.07;
+  }
+  function diveRadius(lvl = state.upgrades.boost) {
+    return 165 * (1 + lvl * 0.04);
+  }
+  function sectorCreditMultiplier() {
+    return 1 + Math.min(0.5, Math.max(0, state.sector - 1) * 0.02);
+  }
 
   /* ==========================================================================
      DOM
@@ -375,11 +414,12 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     credits: 0,
     best: 0,
     sector: 1,
-    upgrades: { battery: 0, engines: 0, ammo: 0, ew: 0, optics: 0 },
+    upgrades: { battery: 0, engines: 0, ammo: 0, ew: 0, optics: 0, armor: 0, boost: 0 },
     destroyed: [],
     warhead: false,
     sorties: 0,
     lastInterstitial: 0,
+    lastDailyBonus: '',
     sound: true,
     sectorCleared: false,
     sectorBonus: 0,
@@ -1020,6 +1060,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       warhead: state.warhead,
       sorties: state.sorties,
       lastInterstitial: state.lastInterstitial,
+      lastDailyBonus: state.lastDailyBonus,
       sound: state.sound
     };
   }
@@ -1040,6 +1081,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     state.warhead = Boolean(data.warhead);
     state.sorties = Math.max(0, Math.floor(Number(data.sorties) || 0));
     state.lastInterstitial = Math.max(0, Number(data.lastInterstitial) || 0);
+    state.lastDailyBonus = typeof data.lastDailyBonus === 'string' ? data.lastDailyBonus : '';
     state.sound = data.sound !== false;
     if (data.upgrades && typeof data.upgrades === 'object') {
       Object.keys(state.upgrades).forEach((key) => {
@@ -1068,6 +1110,18 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       /* Storage can be full or blocked. */
     }
     scheduleCloudSave(600);
+  }
+
+  function grantDailyBonus() {
+    const today = new Date().toISOString().slice(0, 10);
+    if (state.lastDailyBonus === today) return;
+    state.lastDailyBonus = today;
+    state.credits += 150;
+    state.best = Math.max(state.best, state.credits);
+    saveGame();
+    if (state.screen === 'hangar') renderHangar();
+    if (state.screen === 'start') renderStartBrief();
+    showToast(t('dailyBonus', { credits: format(150) }), 'gold');
   }
 
   /* ==========================================================================
@@ -1803,7 +1857,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
   function dropBomb() {
     if (!sortie.active || paused || dive) return;
     if (sortie.bombs <= 0) {
-      showToast(t('bombEmpty'), 'danger');
+      requestExtraBomb();
       return;
     }
     const point = bombImpactPoint();
@@ -1818,6 +1872,20 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     });
     sound.whistle();
     updateBombButton();
+  }
+
+  function requestExtraBomb() {
+    if (!sortie.active || paused || dive || state.adBusy) return;
+    showRewarded((rewarded) => {
+      if (!rewarded) {
+        showToast(t('adError'), 'danger');
+        return;
+      }
+      if (!sortie.active) return;
+      sortie.bombs += 1;
+      updateBombButton();
+      showToast(t('extraBomb'), 'gold');
+    });
   }
 
   function updateBombs(dt) {
@@ -1885,7 +1953,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     if (k >= 1) {
       const target = dive.target;
       dive = null;
-      const radius = 165 * (sortie.warhead ? 2 : 1);
+      const radius = diveRadius() * (sortie.warhead ? 2 : 1);
       explodeAt(target.x, target.y, radius, { mult: 2 });
       addShake(18, 0.7);
       pendingEnd = { t: 1.35, reason: 'dive' };
@@ -1934,7 +2002,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     if (!target.alive) return;
     target.alive = false;
     sortie.kills += 1;
-    const credits = Math.round(target.credits * mult);
+    const credits = Math.round(target.credits * mult * sectorCreditMultiplier());
     sortie.earned += credits;
     state.destroyed.push(target.id);
     addKillParticles(target);
@@ -1978,7 +2046,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     if (!targets.length) return;
     if (!targets.every((target) => !target.alive)) return;
     state.sectorCleared = true;
-    const bonus = 280 + state.sector * 140;
+    const bonus = Math.round((280 + state.sector * 140) * sectorCreditMultiplier());
     state.sectorBonus = bonus;
     sortie.earned += bonus;
     showToast(t('sectorClearedToast', { bonus: format(bonus) }), 'gold');
@@ -2084,7 +2152,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
             maxLife: 0.12,
             color: '#ff7a5c'
           });
-          drone.battery = Math.max(0, drone.battery - 1.1);
+          drone.battery = Math.max(0, drone.battery - 1.1 * armorReduction());
           sound.tracer();
           addShake(1.6, 0.08);
         }
@@ -3254,6 +3322,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       <span>${t('sector')} <b>${state.sector}</b></span>
       <span>${t('targets')} <b>${alive}</b></span>
       <span>${t('best')} <b>${format(state.best)}</b></span>
+      <span>${t('sectorBonus')} <b>+${Math.round((sectorCreditMultiplier() - 1) * 100)}%</b></span>
     `;
 
     dom.upgradeList.innerHTML = '';
@@ -3268,11 +3337,16 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       top.className = 'upgrade-top';
       const name = document.createElement('span');
       name.className = 'upgrade-name';
-      name.textContent = t(def.key === 'battery' ? 'batteryLabel'
-        : def.key === 'engines' ? 'enginesLabel'
-        : def.key === 'ammo' ? 'ammoLabel'
-        : def.key === 'ew' ? 'ewLabel'
-        : 'opticsLabel');
+      const labelKeys = {
+        battery: 'batteryLabel',
+        engines: 'enginesLabel',
+        ammo: 'ammoLabel',
+        ew: 'ewLabel',
+        optics: 'opticsLabel',
+        armor: 'armorLabel',
+        boost: 'boostLabel'
+      };
+      name.textContent = t(labelKeys[def.key] || 'batteryLabel');
       const lvl = document.createElement('span');
       lvl.className = 'upgrade-level';
       lvl.textContent = `${level} / ${MAX_LEVEL}`;
@@ -3435,8 +3509,8 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
 
   function updateBombButton() {
     if (!dom.bombBtn) return;
-    dom.bombCount.textContent = String(sortie.bombs);
-    dom.bombBtn.disabled = !sortie.active || sortie.bombs <= 0 || Boolean(dive);
+    dom.bombCount.textContent = sortie.bombs > 0 ? String(sortie.bombs) : t('bombRefill');
+    dom.bombBtn.disabled = !sortie.active || Boolean(dive);
   }
 
   function cycleCamera() {
@@ -3658,6 +3732,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     requestAnimationFrame(loop);
     saveGame();
     window.setTimeout(announceChallenge, 700);
+    window.setTimeout(grantDailyBonus, readChallenge() ? 6800 : 1800);
   }
 
   init();
