@@ -83,8 +83,8 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       en: 'Armor',
       base: 170,
       growth: 1.4,
-      descRu: (lvl) => `Урон ПВО по батарее −${Math.round((1 - armorReduction(lvl)) * 100)}%`,
-      descEn: (lvl) => `AA battery damage −${Math.round((1 - armorReduction(lvl)) * 100)}%`
+      descRu: (lvl) => `Урон ПВО по корпусу −${Math.round((1 - armorReduction(lvl)) * 100)}%`,
+      descEn: (lvl) => `AA hull damage −${Math.round((1 - armorReduction(lvl)) * 100)}%`
     },
     {
       key: 'boost',
@@ -120,6 +120,10 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       reasonBattery: 'Батарея разряжена, дрон возвращён на базу.',
       reasonDive: 'FPV-пике выполнено. Дрон потерян, цели поражены.',
       reasonReturn: 'Дрон возвращён на базу по команде оператора.',
+      reasonShotDown: 'Дрон сбит ПВО. Вылет завершён.',
+      hull: 'КОРПУС',
+      hullCritical: 'КРИТИЧЕСКИЕ ПОВРЕЖДЕНИЯ',
+      missileWarning: 'ПУСК РАКЕТЫ',
       kills: 'Целей уничтожено',
       earned: 'Заработано',
       x2: 'Награда ×2',
@@ -205,6 +209,10 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       reasonBattery: 'Battery depleted, drone returned to base.',
       reasonDive: 'FPV dive complete. Drone lost, targets hit.',
       reasonReturn: 'Drone recalled by the operator.',
+      reasonShotDown: 'The drone was shot down by AA. Flight over.',
+      hull: 'HULL',
+      hullCritical: 'HULL CRITICAL',
+      missileWarning: 'MISSILE LAUNCH',
       kills: 'Targets destroyed',
       earned: 'Earned',
       x2: 'Reward ×2',
@@ -426,6 +434,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     safeTop: 0,
     safeBottom: 0,
     jam: 0,
+    damageFlash: 0,
     paused: false,
     visible: true,
     claimedX2: false,
@@ -436,6 +445,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
   let targets = [];
   let drone = null;
   let bombs = [];
+  let missiles = [];
   let particles = [];
   let rings = [];
   let tracers = [];
@@ -1465,6 +1475,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       lock: 0,
       firing: false,
       fireTimer: 0,
+      missileTimer: 3.2,
       spin: Math.random() * TAU,
       path: extra.path || null,
       pi: extra.pi || 0,
@@ -1571,6 +1582,8 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
         tilt: 0,
         battery: 100,
         maxBattery: 100,
+        hp: 100,
+        maxHp: 100,
         signal: 100
       };
     }
@@ -1580,6 +1593,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     drone.vy = 0;
     drone.angle = -Math.PI / 2;
     drone.battery = 100;
+    drone.hp = 100;
     drone.signal = 100;
 
     camera.x = drone.x;
@@ -1590,6 +1604,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     camera.shakeTime = 0;
 
     bombs = [];
+    missiles = [];
     particles = [];
     rings = [];
     tracers = [];
@@ -1634,6 +1649,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     };
     state.warhead = false;
     state.claimedX2 = false;
+    state.damageFlash = 0;
     state.paused = false;
     paused = false;
     running = true;
@@ -1647,6 +1663,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     drone.signal = 100;
 
     bombs = [];
+    missiles = [];
     particles = [];
     rings = [];
     tracers = [];
@@ -2125,7 +2142,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       return;
     }
 
-    // AA fire drains battery.
+    // AA fire damages the hull and drains battery.
     let underFire = false;
     targets.forEach((target) => {
       if (target.type !== 'aa' || !target.alive) return;
@@ -2152,9 +2169,15 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
             maxLife: 0.12,
             color: '#ff7a5c'
           });
-          drone.battery = Math.max(0, drone.battery - 1.1 * armorReduction());
+          drone.battery = Math.max(0, drone.battery - 0.35 * armorReduction());
+          damageDrone(2.6 * armorReduction());
           sound.tracer();
           addShake(1.6, 0.08);
+        }
+        target.missileTimer = (target.missileTimer ?? 3.2) - dt;
+        if (target.missileTimer <= 0) {
+          target.missileTimer = 3.8;
+          spawnMissile(target);
         }
       }
     });
@@ -2192,6 +2215,77 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     }
 
     sound.update(Math.hypot(drone.vx, drone.vy), state.jam);
+  }
+
+  function damageDrone(amount) {
+    if (!sortie.active || paused) return;
+    drone.hp = Math.max(0, drone.hp - amount);
+    state.damageFlash = Math.min(1, state.damageFlash + 0.4);
+    addShake(2.6, 0.12);
+    if (drone.hp <= 0) {
+      explodeAt(drone.x, drone.y, 46, { mult: 1 });
+      endSortie('shotDown');
+    }
+  }
+
+  function spawnMissile(target) {
+    if (!sortie.active) return;
+    const angle = Math.atan2(drone.y - target.y, drone.x - target.x);
+    missiles.push({
+      x: target.x,
+      y: target.y,
+      vx: Math.cos(angle) * 240,
+      vy: Math.sin(angle) * 240,
+      life: 0,
+      maxLife: 6
+    });
+    showToast(t('missileWarning'), 'danger');
+    sound.warn();
+    addShake(3, 0.2);
+  }
+
+  function updateMissiles(dt) {
+    for (let i = missiles.length - 1; i >= 0; i -= 1) {
+      const m = missiles[i];
+      m.life += dt;
+      const dx = drone.x - m.x;
+      const dy = drone.y - m.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const desired = Math.atan2(dy, dx);
+      const current = Math.atan2(m.vy, m.vx);
+      const angle = angleLerp(current, desired, Math.min(1, 2.6 * dt));
+      const speed = 250;
+      m.vx = Math.cos(angle) * speed;
+      m.vy = Math.sin(angle) * speed;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+
+      if (Math.random() < dt * 30) {
+        particles.push({
+          x: m.x,
+          y: m.y,
+          vx: rand(-10, 10),
+          vy: rand(-10, 10),
+          life: 0,
+          maxLife: rand(0.3, 0.7),
+          size: rand(2, 5),
+          color: 'rgba(220, 220, 220, 0.5)',
+          type: 'smoke'
+        });
+      }
+
+      if (d < 22) {
+        missiles.splice(i, 1);
+        damageDrone(26 * armorReduction());
+        rings.push({ x: m.x, y: m.y, r: 8, maxR: 40, life: 0, maxLife: 0.35, color: 'rgba(255, 180, 90, 0.9)', width: 2 });
+        addShake(6, 0.25);
+        sound.explosion(0.5);
+        continue;
+      }
+      if (m.life > m.maxLife || m.x < 0 || m.y < 0 || m.x > WORLD.w || m.y > WORLD.h) {
+        missiles.splice(i, 1);
+      }
+    }
   }
 
   function computeJam() {
@@ -2259,6 +2353,9 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
   }
 
   function updateEffects(dt) {
+    if (state.damageFlash > 0) {
+      state.damageFlash = Math.max(0, state.damageFlash - dt * 1.4);
+    }
     for (let i = particles.length - 1; i >= 0; i -= 1) {
       const p = particles[i];
       p.life += dt;
@@ -2437,6 +2534,27 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       gameCtx.moveTo(tracer.x1, tracer.y1);
       gameCtx.lineTo(tracer.x2, tracer.y2);
       gameCtx.stroke();
+      gameCtx.restore();
+    });
+
+    // Missiles
+    missiles.forEach((missile) => {
+      gameCtx.save();
+      gameCtx.strokeStyle = 'rgba(255, 210, 140, 0.8)';
+      gameCtx.lineWidth = 2;
+      gameCtx.beginPath();
+      gameCtx.moveTo(missile.x, missile.y);
+      gameCtx.lineTo(missile.x - missile.vx * 0.08, missile.y - missile.vy * 0.08);
+      gameCtx.stroke();
+      gameCtx.translate(missile.x, missile.y);
+      gameCtx.rotate(Math.atan2(missile.vy, missile.vx));
+      gameCtx.fillStyle = '#ffcf6a';
+      gameCtx.beginPath();
+      gameCtx.moveTo(7, 0);
+      gameCtx.lineTo(-5, -3.5);
+      gameCtx.lineTo(-5, 3.5);
+      gameCtx.closePath();
+      gameCtx.fill();
       gameCtx.restore();
     });
 
@@ -2911,6 +3029,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       drawLock(hudCtx, w, h);
       drawJoystick(hudCtx, w, h);
       drawJamNoise(hudCtx, w, h);
+      drawDamageFlash(hudCtx, w, h);
       drawDiveOverlay(hudCtx, w, h);
     }
   }
@@ -2986,7 +3105,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
 
   function drawTelemetry(g, w, h, safeTop) {
     const panelW = 148;
-    const panelH = 66;
+    const panelH = 84;
     const top = safeTop + 60;
     drawPanel(g, 12, top, panelW, panelH);
     drawPanel(g, w - 12 - 128, top, 128, panelH);
@@ -2997,34 +3116,48 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     g.font = '9px monospace';
     g.fillStyle = 'rgba(157, 245, 182, 0.7)';
     g.textAlign = 'left';
-    g.fillText(t('bat'), 22, top + 16);
+    g.fillText(t('bat'), 22, top + 15);
     g.fillStyle = battery < 20 ? '#ff5f57' : '#9df5b6';
     g.textAlign = 'right';
-    g.fillText(`${Math.round(battery)}%`, 12 + panelW - 12, top + 16);
+    g.fillText(`${Math.round(battery)}%`, 12 + panelW - 12, top + 15);
 
     g.fillStyle = 'rgba(157, 245, 182, 0.14)';
-    g.fillRect(22, top + 22, panelW - 22, 5);
+    g.fillRect(22, top + 21, panelW - 22, 5);
     g.fillStyle = battery < 20 ? '#ff5f57' : battery < 45 ? '#ffcf6a' : '#9df5b6';
-    g.fillRect(22, top + 22, (panelW - 22) * (battery / 100), 5);
+    g.fillRect(22, top + 21, (panelW - 22) * (battery / 100), 5);
+
+    // Hull
+    const hull = clamp(drone.hp, 0, 100);
+    g.fillStyle = 'rgba(157, 245, 182, 0.7)';
+    g.textAlign = 'left';
+    g.fillText(t('hull'), 22, top + 34);
+    g.fillStyle = hull < 30 ? '#ff5f57' : '#e8f5ee';
+    g.textAlign = 'right';
+    g.fillText(`${Math.round(hull)}%`, 12 + panelW - 12, top + 34);
+
+    g.fillStyle = 'rgba(157, 245, 182, 0.14)';
+    g.fillRect(22, top + 40, panelW - 22, 5);
+    g.fillStyle = hull < 30 ? '#ff5f57' : hull < 60 ? '#ffcf6a' : '#7fe7ff';
+    g.fillRect(22, top + 40, (panelW - 22) * (hull / 100), 5);
 
     // Speed
     const speed = Math.round(Math.hypot(drone.vx, drone.vy) * 0.42);
     g.fillStyle = 'rgba(157, 245, 182, 0.7)';
     g.textAlign = 'left';
-    g.fillText(t('spd'), 22, top + 42);
+    g.fillText(t('spd'), 22, top + 58);
     g.fillStyle = '#e8f5ee';
     g.textAlign = 'right';
-    g.fillText(`${speed}`, 12 + panelW - 12, top + 42);
+    g.fillText(`${speed}`, 12 + panelW - 12, top + 58);
 
     // Signal bars
     g.textAlign = 'left';
     g.fillStyle = 'rgba(157, 245, 182, 0.7)';
-    g.fillText(t('sig'), 22, top + 58);
+    g.fillText(t('sig'), 22, top + 74);
     const bars = clamp(Math.round(drone.signal / 20), 0, 5);
     for (let i = 0; i < 5; i += 1) {
       const bh = 3 + i * 2.2;
       g.fillStyle = i < bars ? (bars <= 2 ? '#ff5f57' : '#7fe7ff') : 'rgba(127, 231, 255, 0.16)';
-      g.fillRect(46 + i * 7, top + 60 - bh, 4, bh);
+      g.fillRect(46 + i * 7, top + 76 - bh, 4, bh);
     }
 
     // Wind panel
@@ -3034,7 +3167,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     g.fillText(t('wind'), wx + 10, top + 16);
 
     const arrowX = wx + 92;
-    const arrowY = top + 44;
+    const arrowY = top + 50;
     g.save();
     g.translate(arrowX, arrowY);
     g.rotate(wind.dir);
@@ -3174,6 +3307,10 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       messages.push(t('lowBattery'));
       danger = true;
     }
+    if (drone.hp < 30 && drone.hp > 0) {
+      messages.push(t('hullCritical'));
+      danger = true;
+    }
     if (!messages.length) return;
     g.save();
     g.textAlign = 'center';
@@ -3278,6 +3415,21 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     g.restore();
   }
 
+  function drawDamageFlash(g, w, h) {
+    if (state.damageFlash <= 0) return;
+    const alpha = Math.min(1, state.damageFlash);
+    const gradient = g.createRadialGradient(
+      w / 2, h / 2, Math.min(w, h) * 0.22,
+      w / 2, h / 2, Math.max(w, h) * 0.72
+    );
+    gradient.addColorStop(0, 'rgba(255, 40, 30, 0)');
+    gradient.addColorStop(1, `rgba(255, 40, 30, ${0.45 * alpha})`);
+    g.save();
+    g.fillStyle = gradient;
+    g.fillRect(0, 0, w, h);
+    g.restore();
+  }
+
   function drawDiveOverlay(g, w, h) {
     if (!dive) return;
     g.save();
@@ -3297,6 +3449,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
   function showResults() {
     const reasonKey = sortie.reason === 'dive' ? 'reasonDive'
       : sortie.reason === 'return' ? 'reasonReturn'
+      : sortie.reason === 'shotDown' ? 'reasonShotDown'
       : 'reasonBattery';
     dom.resultTitle.textContent = t('resultTitle');
     dom.resultReason.textContent = t(reasonKey);
@@ -3678,6 +3831,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       if (!dive) updateDrone(dt);
       updateTargets(dt);
       updateBombs(dt);
+      updateMissiles(dt);
       updateDive(dt);
       updateEffects(dt);
       updateBombButton();
@@ -3735,7 +3889,9 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     window.setTimeout(grantDailyBonus, readChallenge() ? 6800 : 1800);
   }
 
-  init();
+  
+  
+init();
 
   
 })();
