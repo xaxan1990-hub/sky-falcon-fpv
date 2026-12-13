@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05090a">
+<title>Sky Falcon: FPV Strike</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+  <canvas id="gameCanvas" aria-label="Tactical map"></canvas>
+  <canvas id="hudCanvas" aria-label="Drone HUD"></canvas>
+
+  <div class="top-bar" id="topBar">
+    <div class="brand-mini">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">SKY FALCON</span>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="cameraBtn" type="button" aria-label="Camera mode">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3l1.6-2.2h6.8L17 8.5h3v10H4v-10Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13.3" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+        <span class="mode-tag" id="modeTag">TAC</span>
+      </button>
+      <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sound">
+        <svg class="sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.2v5.6h3.6L13 19V5L7.6 9.2H4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16.2 8.4a5 5 0 0 1 0 7.2M18.6 5.9a8.5 8.5 0 0 1 0 12.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <svg class="sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.2v5.6h3.6L13 19V5L7.6 9.2H4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m16 9 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn" id="returnBtn" type="button" aria-label="End flight">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 20 4l-7.5 16-2.2-6.3L4 11.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="bottom-bar" id="bottomBar">
+    <button class="action-btn bomb" id="bombBtn" type="button">
+      <span class="action-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 3.2v6.4M9.4 6.2 12 3.2l2.6 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="14.6" r="5.4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 14.4h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </span>
+      <span class="action-copy">
+        <strong data-i18n="drop">СБРОС</strong>
+        <small id="bombCount">2</small>
+      </span>
+    </button>
+    <button class="action-btn dive" id="diveBtn" type="button">
+      <span class="action-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 3v11m0 0-4.4-4.4M12 14l4.4-4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="18.5" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      </span>
+      <span class="action-copy">
+        <strong data-i18n="dive">FPV-ПИКЕ</strong>
+        <small data-i18n="diveSub">финальная атака</small>
+      </span>
+    </button>
+  </div>
+
+  <div class="overlay" id="startScreen">
+    <div class="panel start-panel">
+      <div class="kicker" data-i18n="kicker">ТАКТИЧЕСКИЙ СИМУЛЯТОР ОПЕРАТОРА БПЛА</div>
+      <h1 class="title">SKY FALCON<span>FPV STRIKE</span></h1>
+      <p class="lead" data-i18n="lead">Автономный разведывательно-ударный дрон. Зачистите сектор, вернитесь на базу и прокачайте машину в ангаре.</p>
+      <div class="brief" id="startBrief"></div>
+      <button class="primary-btn" id="startBtn" type="button" data-i18n="start">ВЛЕТЕТЬ</button>
+      <div class="hint" data-i18n="controlsHint">Джойстик — в любом месте экрана. WASD / стрелки на ПК. Сброс — 2 заряда, FPV-пике — финальный удар.</div>
+    </div>
+  </div>
+
+  <div class="overlay" id="hangarScreen" hidden>
+    <div class="panel hangar-panel">
+      <div class="hangar-head">
+        <div>
+          <div class="kicker" data-i18n="hangarKicker">АНГАР · ПОДГОТОВКА К ВЫЛЕТУ</div>
+          <h2 class="panel-title" data-i18n="hangar">Ангар</h2>
+        </div>
+        <div class="wallet">
+          <span class="wallet-label" data-i18n="credits">Кредиты</span>
+          <strong id="hangarCredits">0</strong>
+        </div>
+      </div>
+      <div class="sector-strip" id="hangarSector"></div>
+      <div class="upgrade-list" id="upgradeList"></div>
+      <div class="hangar-actions">
+        <button class="reward-btn" id="warheadBtn" type="button">
+          <span class="reward-ad" aria-hidden="true">AD</span>
+          <span class="reward-copy"><strong data-i18n="warhead">Прототип боеголовки</strong><small data-i18n="warheadDesc">Двойной радиус взрыва на следующий вылет</small></span>
+        </button>
+        <button class="primary-btn" id="flyBtn" type="button" data-i18n="fly">В ВЫЛЕТ</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="resultScreen" hidden>
+    <div class="panel result-panel">
+      <div class="kicker" data-i18n="resultKicker">ОТЧЁТ О ВЫЛЕТЕ</div>
+      <h2 class="panel-title" id="resultTitle">Вылет завершён</h2>
+      <p class="result-reason" id="resultReason"></p>
+      <div class="result-grid">
+        <div><span data-i18n="kills">Целей уничтожено</span><strong id="resultKills">0</strong></div>
+        <div><span data-i18n="earned">Заработано</span><strong id="resultEarned">0</strong></div>
+        <div><span data-i18n="sector">Сектор</span><strong id="resultSector">1</strong></div>
+      </div>
+      <div class="result-actions">
+        <button class="reward-btn" id="x2Btn" type="button">
+          <span class="reward-ad" aria-hidden="true">AD</span>
+          <span class="reward-copy"><strong data-i18n="x2">Награда ×2</strong><small data-i18n="x2Desc">Удвоить кредиты за вылет</small></span>
+        </button>
+        <button class="ghost-btn" id="shareBtn" type="button" data-i18n="share">Поделиться рекордом</button>
+        <button class="primary-btn" id="toHangarBtn" type="button" data-i18n="toHangar">В АНГАР</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="sectorScreen" hidden>
+    <div class="panel result-panel">
+      <div class="kicker" data-i18n="sectorClearedKicker">ЗОНА КОНТРОЛЯ</div>
+      <h2 class="panel-title" data-i18n="sectorCleared">Сектор зачищен</h2>
+      <p class="result-reason" id="sectorReason"></p>
+      <div class="result-grid">
+        <div><span data-i18n="bonus">Бонус</span><strong id="sectorBonus">0</strong></div>
+        <div><span data-i18n="nextSector">Следующий сектор</span><strong id="nextSectorNum">2</strong></div>
+      </div>
+      <button class="primary-btn" id="nextSectorBtn" type="button" data-i18n="nextSector">Следующий сектор</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="emergencyScreen" hidden>
+    <div class="panel emergency-panel">
+      <div class="alert-sign" aria-hidden="true">!</div>
+      <h2 class="panel-title" data-i18n="emergencyTitle">Батарея разряжена</h2>
+      <p class="lead" data-i18n="emergencyText">Дрон теряет высоту. Экстренная батарея даст +45% заряда, чтобы дотянуть до цели.</p>
+      <button class="reward-btn" id="emergencyAdBtn" type="button">
+        <span class="reward-ad" aria-hidden="true">AD</span>
+        <span class="reward-copy"><strong data-i18n="emergencyBtn">Экстренная батарея (+45%)</strong><small data-i18n="emergencySub">За просмотр рекламы</small></span>
+      </button>
+      <button class="ghost-btn" id="emergencyEndBtn" type="button" data-i18n="endFlight">Завершить вылет</button>
+    </div>
+  </div>
+
+  <div class="overlay ad-overlay" id="adOverlay" hidden>
+    <div class="ad-card">
+      <div class="ad-spinner" aria-hidden="true"></div>
+      <div class="kicker" data-i18n="advertisement">РЕКЛАМА</div>
+      <h3 class="panel-title" id="adTitle">Загрузка…</h3>
+      <p class="result-reason" id="adText"></p>
+      <div class="ad-progress" id="adProgress" hidden><span id="adProgressFill"></span></div>
+      <span class="ad-chip" id="adChip">ADSGRAM</span>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
