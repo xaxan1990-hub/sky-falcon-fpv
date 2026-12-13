@@ -149,6 +149,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       warheadOn: 'Прототип боеголовки активен',
       warheadReady: 'Боеголовка установлена',
       shareText: 'Я заработал {credits} кредитов и дошёл до сектора {sector} в Sky Falcon: FPV Strike! Сможешь лучше?',
+      challengeToast: 'Друг заработал {credits} кредитов в секторе {sector}. Побей его рекорд!',
       emptySector: 'Цели не найдены',
       loading: 'Синхронизация…',
       saved: 'Прогресс сохранён',
@@ -227,6 +228,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       warheadOn: 'Warhead prototype active',
       warheadReady: 'Warhead armed',
       shareText: 'I earned {credits} credits and reached sector {sector} in Sky Falcon: FPV Strike! Can you do better?',
+      challengeToast: 'Your friend earned {credits} credits in sector {sector}. Beat that record!',
       emptySector: 'No targets found',
       loading: 'Syncing…',
       saved: 'Progress saved',
@@ -3347,7 +3349,8 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
       credits: format(state.credits),
       sector: state.sector
     });
-    const href = `https://t.me/share/url?url=${encodeURIComponent(BOT_APP_URL)}&text=${encodeURIComponent(text)}`;
+    const shareUrl = `${BOT_APP_URL}?startapp=c${Math.max(0, Math.floor(state.credits))}s${state.sector}`;
+    const href = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(text)}`;
     const tg = getTelegramWebApp();
     try {
       if (tg && isTelegramRuntime() && typeof tg.openTelegramLink === 'function') {
@@ -3362,6 +3365,36 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     } catch (error) {
       /* Sharing is optional. */
     }
+  }
+
+  function readChallenge() {
+    let param = '';
+    const tg = getTelegramWebApp();
+    if (tg && tg.initDataUnsafe && typeof tg.initDataUnsafe.start_param === 'string') {
+      param = tg.initDataUnsafe.start_param;
+    }
+    if (!param) {
+      try {
+        param = new URLSearchParams(window.location.search).get('startapp') || '';
+      } catch (error) {
+        param = '';
+      }
+    }
+    const match = /^c(\d{1,7})s(\d{1,3})$/.exec(param);
+    if (!match) return null;
+    return {
+      credits: Math.max(0, Number(match[1]) || 0),
+      sector: Math.max(1, Number(match[2]) || 1)
+    };
+  }
+
+  function announceChallenge() {
+    const challenge = readChallenge();
+    if (!challenge || !challenge.credits) return;
+    showToast(t('challengeToast', {
+      credits: format(challenge.credits),
+      sector: challenge.sector
+    }), 'gold');
   }
 
   function claimX2() {
@@ -3624,6 +3657,7 @@ const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
     lastTime = performance.now();
     requestAnimationFrame(loop);
     saveGame();
+    window.setTimeout(announceChallenge, 700);
   }
 
   init();
