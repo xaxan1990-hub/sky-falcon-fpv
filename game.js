@@ -1,7 +1,7 @@
 const ADSGRAM_REWARDED_BLOCK_ID = "REPLACE_WITH_REWARDED_ID";
 const ADSGRAM_INTERSTITIAL_BLOCK_ID = "REPLACE_WITH_INTERSTITIAL_ID";
 const ADSGRAM_DEBUG = true;
-const BOT_APP_URL = "https://t.me/YOUR_BOT/app";
+const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
 
 (() => {
   'use strict';
