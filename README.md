@@ -2,6 +2,13 @@
 
 Тактический аркадный симулятор оператора БПЛА для Telegram Mini App. Чистый HTML5 + Canvas, без движков и внешних ассетов: карта, техника, эффекты и звук генерируются программно.
 
+## Ссылки
+
+- Mini App: https://t.me/sky_falcon_fpv_bot/play
+- Бот: https://t.me/sky_falcon_fpv_bot
+- Игра (GitHub Pages): https://xaxan1990-hub.github.io/sky-falcon-fpv/
+- Репозиторий: https://github.com/xaxan1990-hub/sky-falcon-fpv
+
 ## Файлы
 
 - `index.html` — разметка, HUD-слои, экраны Ангара и отчётов, подключение Telegram WebApp и AdsGram.
@@ -24,19 +31,19 @@ python -m http.server 8080
 2. В `index.html` уже подключены:
    - `https://telegram.org/js/telegram-web-app.js`
    - `https://sad.adsgram.ai/js/sad.min.js`
-3. В начале `game.js` замените:
+3. Рекламные блоки уже подключены:
 
 ```js
-const ADSGRAM_REWARDED_BLOCK_ID = "REPLACE_WITH_REWARDED_ID";
-const ADSGRAM_INTERSTITIAL_BLOCK_ID = "REPLACE_WITH_INTERSTITIAL_ID";
-const ADSGRAM_DEBUG = true;
-const BOT_APP_URL = "https://t.me/YOUR_BOT/app";
+const ADSGRAM_REWARDED_BLOCK_ID = "65244";
+const ADSGRAM_INTERSTITIAL_BLOCK_ID = "int-65245";
+const ADSGRAM_DEBUG = false;
+const BOT_APP_URL = "https://t.me/sky_falcon_fpv_bot/play";
 ```
 
-- Reward-блок используется для экстренной батареи, ×2 на итогах и прототипа боеголовки.
-- Interstitial показывается каждый третий вылет, не чаще раза в 180 секунд.
-- `ADSGRAM_DEBUG = false` для продакшена.
-- `BOT_APP_URL` — ссылка на ваш Mini App для кнопки «Поделиться рекордом».
+- Площадка AdsGram: `Sky Falcon`, PlatformID `61081`.
+- Reward `65244`: экстренная батарея, ×2 на итогах, прототип боеголовки.
+- Interstitial `int-65245`: каждый третий вылет, не чаще раза в 180 секунд.
+- `BOT_APP_URL` — ссылка на Mini App для кнопки «Поделиться рекордом».
 
 4. Разместите папку на HTTPS и укажите URL в BotFather.
 
